@@ -1,0 +1,96 @@
+name: kubaziptest-vcpkg-windows-2022
+
+on: 
+  workflow_dispatch:
+  
+  #schedule:
+  #  - cron: "56 12 * * *"   # runs daily at 12:56 UTC
+
+env:
+  # Customize the CMake build type here (Release, Debug, RelWithDebInfo, etc.)
+  # This yml is copied from https://github.com/hn-88/OCVWarp/blob/master/.github/workflows/cmake-nix.yml
+  # and modified.
+  BUILD_TYPE: RelWithDebInfo
+  OPENSPACE_VERSION: "0.22.0+"
+  openSpaceHome: ${{ github.workspace }}/source/OpenSpace
+  buildConfig: RelWithDebInfo
+  VCPKG_TRIPLET: x64-windows-static-md
+  VCPKG_ROOT: C:/vcpkg-pinned          # NOT C:/vcpkg (preinstalled on the runner)
+  VCPKG_INSTALLED: C:/vcpkg_installed  # separate from vcpkg's classic tree
+  
+  
+jobs:
+  build:
+    # The CMake configure and build commands are platform agnostic and should work equally well on Windows or Mac.
+    # You can convert this to a matrix build if you need cross-platform coverage.
+    # See: https://docs.github.com/en/free-pro-team@latest/actions/learn-github-actions/managing-complex-workflows#using-a-build-matrix
+    runs-on: windows-2022 # windows-latest now maps to windows-2025-vs2026
+
+    steps:
+    - uses: actions/checkout@v6
+    
+  
+    - name: get openspace code for a particular release
+      # https://docs.openspaceproject.com/releases-v0.20/contribute/development/compiling/ubuntu.html
+      run: |
+        git clone https://github.com/OpenSpace/OpenSpace $env:openSpaceHome
+        cd $env:openSpaceHome
+        git checkout "master"
+        mkdir build
+        cd build
+
+    - name: Install CMake 4.3.3
+      uses: lukka/get-cmake@latest
+      with:
+        cmakeVersion: '4.3.3'
+
+    - name: Install Qt
+      uses: jurplel/install-qt-action@v4
+      with:
+        version: '6.9.*'          # set to the version OpenSpace expects
+        host: windows
+        target: desktop
+        arch: win64_msvc2022_64
+        cache: true
+
+    
+    - name: Bootstrap vcpkg (pinned)
+      shell: pwsh
+      run: |
+        $ErrorActionPreference = 'Stop'
+        $PSNativeCommandUseErrorActionPreference = $true   # fail on native command errors
+    
+        $manifest = Get-Content "$env:openSpaceHome/vcpkg.json" -Raw | ConvertFrom-Json
+        $commit = $manifest.'vcpkg-configuration'.'default-registry'.baseline
+        if (-not $commit) { throw "No builtin-baseline in vcpkg.json" }
+        Write-Host "Pinning vcpkg to $commit"
+    
+        git clone https://github.com/microsoft/vcpkg $env:VCPKG_ROOT
+        git -C $env:VCPKG_ROOT checkout $commit
+        & "$env:VCPKG_ROOT/bootstrap-vcpkg.bat" -disableMetrics
+     
+    
+    
+    # CMake configure: point VCPKG_INSTALLED_DIR at the SAME path the cache was
+    # restored into (so the automatic manifest install sees everything already
+    # satisfied instead of installing into its own default vcpkg_installed/<triplet>
+    # location and rebuilding from scratch)
+    - name: Configure CMake
+      run: |
+        cd "$env:openSpaceHome/build"
+        cmake -DCMAKE_TOOLCHAIN_FILE="$env:VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake" `
+          -DVCPKG_TARGET_TRIPLET="$env:VCPKG_TRIPLET" `
+          -DVCPKG_INSTALLED_DIR="$env:VCPKG_INSTALLED/installed" `
+          -DCMAKE_BUILD_TYPE="RelWithDebInfo" -DASSIMP_BUILD_MINIZIP=1 `
+          -DOPENSPACE_USE_SYSTEM_QT=ON `
+          -DBUILD_TESTS=OFF -DOPENSPACE_HAVE_TESTS=OFF -DSGCT_BUILD_TESTS=OFF `
+          -DGHOUL_HIGH_DEBUG_MODE=OFF -DGHOUL_HAVE_TESTS=OFF `
+          -DOPENSPACE_ENABLE_ALL_MODULES=ON $env:openSpaceHome
+        
+    - name: Build
+      # Build your program with the given configuration
+      run: |
+        cd $env:openSpaceHome
+        cmake --build ./build --config RelWithDebInfo
+ 
+    
