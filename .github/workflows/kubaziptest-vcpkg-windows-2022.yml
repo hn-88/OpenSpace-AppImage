@@ -39,10 +39,10 @@ jobs:
         mkdir build
         cd build
 
-    - name: Install CMake 4.3.3
+    - name: Install CMake 4.4.2
       uses: lukka/get-cmake@latest
       with:
-        cmakeVersion: '4.3.3'
+        cmakeVersion: '4.4.2'
 
     - name: Install Qt
       uses: jurplel/install-qt-action@v4
