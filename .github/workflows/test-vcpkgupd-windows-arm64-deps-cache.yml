@@ -39,6 +39,32 @@ jobs:
         cd $env:openSpaceHome
         git checkout "master"
 
+    - name: Bump vcpkg baseline in vcpkg.json (testing)
+      shell: pwsh
+      env:
+        GH_TOKEN: ${{ github.token }}
+        # Commit (short or full SHA, or a branch like "master") to use as the new baseline.
+        # 504152f3f is the "[kubazip] Fix hash (#55202)" commit.
+        NEW_BASELINE_REF: 504152f3f
+      run: |
+        $ErrorActionPreference = 'Stop'
+        $PSNativeCommandUseErrorActionPreference = $true
+
+        # vcpkg.json needs the full 40-character SHA, so resolve whatever ref was given
+        $sha = gh api "repos/microsoft/vcpkg/commits/$env:NEW_BASELINE_REF" --jq .sha
+        if ($sha -notmatch '^[0-9a-f]{40}$') { throw "Could not resolve '$env:NEW_BASELINE_REF' to a full SHA (got: $sha)" }
+
+        $file = "$env:openSpaceHome/vcpkg.json"
+        $text = Get-Content $file -Raw
+        $pattern = '("baseline"\s*:\s*")[0-9a-f]{40}(")'
+        if ($text -notmatch $pattern) { throw "No 40-character baseline found in vcpkg.json" }
+
+        $updated = [regex]::Replace($text, $pattern, "`${1}$sha`${2}")
+        [System.IO.File]::WriteAllText($file, $updated)   # no BOM, original line endings preserved
+
+        Write-Host "Baseline set to $sha"
+        git -C $env:openSpaceHome diff -- vcpkg.json
+
     - name: Bootstrap vcpkg (pinned to manifest baseline)
       shell: pwsh
       run: |
